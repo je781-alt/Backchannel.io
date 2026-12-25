@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Systemic Alignment & Hedging Tracker — Live OSINT Workbench</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { colors: { slatebg: '#0b1120', cardbg: '#111827' } } }
+    };
+  </script>
+  <style>
+    body { background-color: #0b1120; color: #e5e7eb; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: #111827; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP HEADER & CONTINUOUS LIVE ENGINE -->
+  <header class="border-b border-gray-800 bg-gray-950/95 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-cyan-600/20 border border-cyan-500/40 flex items-center justify-center text-cyan-300 font-bold text-xs">
+          SAT
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white">Systemic Alignment & Hedging Tracker</h1>
+          <p class="text-[11px] text-gray-400">UNGA Voting · SIPRI Bilateral Arms · High-Level Diplomatic Visits · Live Pole Tracking</p>
+        </div>
+      </div>
+
+      <!-- Continuous Live Polling Controls -->
+      <div class="flex items-center gap-2 flex-wrap bg-gray-900 border border-gray-800 rounded-xl px-3 py-1.5">
+        <div class="flex items-center gap-1.5">
+          <span id="liveDot" class="w-2 h-2 rounded-full bg-gray-500"></span>
+          <span id="liveStatusLabel" class="text-[11px] font-semibold text-gray-400">LIVE OFF</span>
+        </div>
+        <select id="gdeltTimespan" onchange="syncLiveDiplomaticStream(false)" class="bg-gray-950 border border-gray-700 rounded px-2 py-0.5 text-[11px] text-gray-200">
+          <option value="24h">24h Breaking</option>
+          <option value="72h">72h Pulse</option>
+          <option value="7d" selected>7d Diplomatic Stream</option>
+          <option value="30d">30d Baseline</option>
+        </select>
+        <select id="autoRefreshSelect" onchange="configureAutoRefresh()" class="bg-gray-950 border border-gray-700 rounded px-2 py-0.5 text-[11px] text-cyan-300">
+          <option value="0">Auto: Off</option>
+          <option value="60">Auto: 60s</option>
+          <option value="120" selected>Auto: 2m</option>
+          <option value="300">Auto: 5m</option>
+        </select>
+        <button id="refreshLiveBtn" onclick="syncLiveDiplomaticStream(false)" class="px-2.5 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-[11px] font-medium text-cyan-300 transition">
+          ↻ Refresh
+        </button>
+        <span id="countdownLabel" class="text-[10px] font-mono text-gray-400 min-w-[42px]">--:--</span>
+      </div>
+    </div>
+
+    <!-- Country Presets + Live Diplomatic Pulse Ticker -->
+    <div class="border-t border-gray-800/80 bg-gray-900/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-gray-400">Case Studies:</span>
+          <button onclick="loadPreset('IND')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">India</button>
+          <button onclick="loadPreset('BRA')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">Brazil</button>
+          <button onclick="loadPreset('TUR')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">Türkiye</button>
+          <button onclick="loadPreset('SAU')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">Saudi Arabia</button>
+          <button onclick="loadPreset('IDN')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">Indonesia</button>
+          <button onclick="loadPreset('DEU')" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200">Germany</button>
+          <button onclick="syncLiveDiplomaticStream(true)" class="px-2 py-0.5 rounded bg-amber-900/30 hover:bg-amber-900/50 border border-amber-700/40 text-amber-300 ml-1">Demo Stream</button>
+        </div>
+        <div id="diplomaticTicker" class="flex-1 text-right truncate text-gray-300 pl-4">
+          <span class="text-gray-500">Initializing multilateral pulse...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+
+    <!-- LEFT COLUMN: Target State, Layer Weights, CSV Uploads, Live Stream -->
+    <section class="lg:col-span-4 space-y-5">
+
+      <!-- 1. Target State & Layer Weights -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-400">1. Target State & Scoring Model</h2>
+          <span id="wbArmsStatus" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-800 text-gray-400">Ready</span>
+        </div>
+
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Target Country</label>
+          <select id="countrySelect" onchange="onCountryChanged()" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-500">
+            <option value="IND">India (IND)</option>
+            <option value="BRA">Brazil (BRA)</option>
+            <option value="TUR">Türkiye (TUR)</option>
+            <option value="SAU">Saudi Arabia (SAU)</option>
+            <option value="IDN">Indonesia (IDN)</option>
+            <option value="DEU">Germany (DEU)</option>
+            <option value="ZAF">South Africa (ZAF)</option>
+            <option value="SGP">Singapore (SGP)</option>
+            <option value="VNM">Vietnam (VNM)</option>
+            <option value="POL">Poland (POL)</option>
+            <option value="JPN">Japan (JPN)</option>
+            <option value="KOR">South Korea (KOR)</option>
+          </select>
+        </div>
+
+        <!-- Layer Weights -->
+        <div class="space-y-2.5 pt-1">
+          <div class="flex justify-between text-[11px] text-gray-400">
+            <span>UNGA Voting Weight</span>
+            <span id="wUngaLbl" class="font-mono text-cyan-300">40%</span>
+          </div>
+          <input id="wUnga" type="range" min="0" max="100" value="40" oninput="onWeightChange()" class="w-full accent-cyan-500" />
+
+          <div class="flex justify-between text-[11px] text-gray-400">
+            <span>Bilateral Arms Transfers Weight</span>
+            <span id="wArmsLbl" class="font-mono text-cyan-300">30%</span>
+          </div>
+          <input id="wArms" type="range" min="0" max="100" value="30" oninput="onWeightChange()" class="w-full accent-cyan-500" />
+
+          <div class="flex justify-between text-[11px] text-gray-400">
+            <span>Diplomatic Visits & Live OSINT Weight</span>
+            <span id="wVisitsLbl" class="font-mono text-cyan-300">30%</span>
+          </div>
+          <input id="wVisits" type="range" min="0" max="100" value="30" oninput="onWeightChange()" class="w-full accent-cyan-500" />
+        </div>
+
+        <!-- World Bank SIPRI Live Snapshot -->
+        <div class="bg-gray-950/80 border border-gray-800 rounded-lg p-3 flex items-center justify-between text-xs">
+          <div>
+            <div class="text-[10px] text-gray-400">Live World Bank / SIPRI Arms Imports</div>
+            <div id="wbArmsTotal" class="font-mono font-semibold text-white mt-0.5">--</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] text-gray-400">5-Yr Volume Trend</div>
+            <div id="wbArmsTrend" class="font-mono font-semibold text-cyan-300 mt-0.5">--</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Upload Unclassified Multilateral Datasets (CSVs) -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-400">2. Multilateral CSV Overrides (Optional)</h2>
+          <span class="text-[10px] text-gray-400">Replaces Baseline Series</span>
+        </div>
+
+        <!-- UNGA CSV -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex-1 cursor-pointer border border-dashed border-gray-700 hover:border-cyan-500 rounded-lg px-3 py-2 text-xs text-gray-300 bg-gray-950/50 transition truncate">
+              <span id="ungaCsvLabel">Upload UNGA Ideal Points / Votes CSV (Dataverse)</span>
+              <input id="ungaCsvInput" type="file" accept=".csv,.tab" class="hidden" />
+            </label>
+            <button id="clearUngaBtn" onclick="clearCsv('unga')" class="hidden px-2 py-2 text-[11px] rounded bg-rose-900/30 text-rose-300 border border-rose-800/50">✕</button>
+          </div>
+          <p class="text-[10px] text-gray-500">Supports columns: year, iso3c/Countryname, idealpointfp / vote</p>
+        </div>
+
+        <!-- SIPRI CSV -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex-1 cursor-pointer border border-dashed border-gray-700 hover:border-cyan-500 rounded-lg px-3 py-2 text-xs text-gray-300 bg-gray-950/50 transition truncate">
+              <span id="sipriCsvLabel">Upload SIPRI Arms Register CSV (Supplier/Year/TIV)</span>
+              <input id="sipriCsvInput" type="file" accept=".csv" class="hidden" />
+            </label>
+            <button id="clearSipriBtn" onclick="clearCsv('sipri')" class="hidden px-2 py-2 text-[11px] rounded bg-rose-900/30 text-rose-300 border border-rose-800/50">✕</button>
+          </div>
+          <p class="text-[10px] text-gray-500">Auto-maps Suppliers (USA, China, Russia, EU states) to Poles</p>
+        </div>
+
+        <!-- Diplomatic Visits CSV -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex-1 cursor-pointer border border-dashed border-gray-700 hover:border-cyan-500 rounded-lg px-3 py-2 text-xs text-gray-300 bg-gray-950/50 transition truncate">
+              <span id="visitsCsvLabel">Upload Diplomatic Visits CSV (Year/Partner/Level)</span>
+              <input id="visitsCsvInput" type="file" accept=".csv" class="hidden" />
+            </label>
+            <button id="clearVisitsBtn" onclick="clearCsv('visits')" class="hidden px-2 py-2 text-[11px] rounded bg-rose-900/30 text-rose-300 border border-rose-800/50">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Live Diplomatic OSINT Query & RSS Feeds -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-400">3. Live Diplomatic Visit & Vote Feeds</h2>
+          <span id="osintFeedStatus" class="text-[10px] text-gray-400">Idle</span>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-gray-400 mb-1">GDELT Diplomatic Query</label>
+          <input id="gdeltQuery" type="text" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-gray-200 focus:outline-none focus:border-cyan-500" />
+        </div>
+
+        <div id="rssFeedList" class="grid grid-cols-2 gap-1.5 text-[11px]"></div>
+
+        <div class="flex gap-2">
+          <input id="customRssUrl" type="url" placeholder="Add custom RSS URL..." class="flex-1 bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />
+          <button onclick="addCustomRss()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs text-gray-200">+ Add</button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- RIGHT COLUMN: Alignment Timeline, Hedging Score, Pivot Alerts, Visits Log -->
+    <section class="lg:col-span-8 space-y-5">
+
+      <!-- Top KPIs -->
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-3.5">
+          <div class="text-[11px] text-gray-400">Primary Pole</div>
+          <div id="kpiPrimaryPole" class="text-base font-bold text-white mt-1">--</div>
+          <div id="kpiPrimaryScore" class="text-[11px] font-mono text-cyan-300 mt-0.5">--</div>
+        </div>
+
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-3.5">
+          <div class="text-[11px] text-gray-400">Hedging Index</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="kpiHedgingScore" class="text-2xl font-bold font-mono text-amber-300">--</span>
+            <span class="text-[10px] text-gray-500">/ 100</span>
+          </div>
+          <div id="kpiHedgingLabel" class="text-[10px] text-gray-400 mt-0.5">--</div>
+        </div>
+
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-3.5">
+          <div class="text-[11px] text-gray-400">Largest 5-Yr Pivot</div>
+          <div id="kpiPivotPole" class="text-base font-bold text-emerald-300 mt-1">--</div>
+          <div id="kpiPivotDelta" class="text-[11px] font-mono text-gray-300 mt-0.5">--</div>
+        </div>
+
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-3.5">
+          <div class="text-[11px] text-gray-400">Systemic Posture</div>
+          <div id="kpiRegimeBadge" class="mt-1.5 inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-gray-800 text-gray-300">--</div>
+          <div id="kpiStreamCount" class="text-[10px] text-gray-500 mt-1">--</div>
+        </div>
+      </div>
+
+      <!-- Pivot Alert & Systemic Diagnosis Banner -->
+      <div id="pivotAlertBanner" class="bg-gray-900 border border-gray-800 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-cyan-400">Systemic Positioning & Pivot Diagnosis</span>
+            <span id="pivotAlertTag" class="hidden text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">PIVOT ALERT</span>
+          </div>
+          <p id="systemicSummaryText" class="text-xs text-gray-200 leading-relaxed">Loading alignment model...</p>
+        </div>
+        <button onclick="exportAlignmentDossier()" class="shrink-0 px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-medium text-white transition">
+          Export Dossier (.md)
+        </button>
+      </div>
+
+      <!-- Interactive Geopolitical Alignment Timeline -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-300">Longitudinal Geopolitical Alignment Timeline (2016 – 2026 LIVE)</h3>
+            <span class="text-[10px] text-gray-500">2026 LIVE node updates continuously from incoming GDELT & RSS diplomatic signals</span>
+          </div>
+          <select id="timelineModeSelect" onchange="recomputeAlignment()" class="bg-gray-950 border border-gray-700 rounded px-2.5 py-1 text-xs text-cyan-300">
+            <option value="composite" selected>Composite Alignment (All Layers)</option>
+            <option value="unga">UNGA Voting Similarity Only</option>
+            <option value="arms">Bilateral Arms Sourcing Share Only</option>
+            <option value="visits">Diplomatic Visits & Live OSINT Only</option>
+          </select>
+        </div>
+        <div class="h-72 relative"><canvas id="alignmentTimelineChart"></canvas></div>
+      </div>
+
+      <!-- Pole Snapshot Radar + Pole Vector Table -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div class="md:col-span-5 bg-gray-900 border border-gray-800 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Current Pole Gravity</h3>
+            <span class="text-[10px] text-gray-500">2026 LIVE vs. 2021</span>
+          </div>
+          <div class="h-56 relative"><canvas id="poleRadarChart"></canvas></div>
+        </div>
+
+        <div class="md:col-span-7 bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 border-b border-gray-800 flex items-center justify-between">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Pole-by-Pole Alignment Breakdown</h3>
+            <span id="dataSourceBadge" class="text-[10px] text-gray-500">Baseline + Live OSINT</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-gray-800 text-[10px] uppercase text-gray-400 bg-gray-950/50">
+                  <th class="py-2 px-3">Power Pole / Bloc</th>
+                  <th class="py-2 px-2 text-center">UNGA</th>
+                  <th class="py-2 px-2 text-center">Arms</th>
+                  <th class="py-2 px-2 text-center">Visits/Live</th>
+                  <th class="py-2 px-2 text-center">Total</th>
+                  <th class="py-2 px-3 text-right">5-Yr Shift</th>
+                </tr>
+              </thead>
+              <tbody id="poleTableBody" class="divide-y divide-gray-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Diplomatic Visits, UN Votes & Arms Transfers Stream -->
+      <div class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-gray-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Live Diplomatic Visits, UN Votes & Bilateral Arms Signals</h3>
+            <span id="diplomaticFeedStats" class="text-[11px] text-gray-500"></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="poleFilterSelect" onchange="renderDiplomaticFeed()" class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-[11px] text-gray-300">
+              <option value="ALL">All Poles</option>
+              <option value="US">US / G7 Pole</option>
+              <option value="CN">China Pole</option>
+              <option value="EU">European Union</option>
+              <option value="RU">Russia Pole</option>
+              <option value="GS">BRICS+ / Global South</option>
+            </select>
+          </div>
+        </div>
+        <div id="diplomaticFeedList" class="divide-y divide-gray-800 max-h-80 overflow-y-auto scrollbar-thin"></div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. POWER POLES, YEARS & CASE STUDY MULTILATERAL BASELINES (2016–2025)
+    // =========================================================================
+    const YEARS = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+    const POLES = [
+      { id: 'US', name: 'US / G7 Core', color: '#38bdf8', keywords: ['united states', 'u.s.', 'washington', 'pentagon', 'biden', 'trump', 'rubio', 'g7', 'nato', 'quad', 'aukus', 'american'] },
+      { id: 'CN', name: 'China Pole', color: '#f43f5e', keywords: ['china', 'chinese', 'beijing', 'xi jinping', 'wang yi', 'belt and road', 'bri', 'pla', 'yuan', 'sco'] },
+      { id: 'EU', name: 'European Union', color: '#818cf8', keywords: ['european union', 'eu ', 'brussels', 'france', 'french', 'paris', 'macron', 'germany', 'german', 'berlin', 'ursula', 'mercosur'] },
+      { id: 'RU', name: 'Russia Pole', color: '#fbbf24', keywords: ['russia', 'russian', 'moscow', 'putin', 'lavrov', 'kremlin', 's-400', 'su-30', 'wagner'] },
+      { id: 'GS', name: 'BRICS+ / Global South', color: '#34d399', keywords: ['brics', 'global south', 'g77', 'asean', 'african union', 'non-aligned', 'new development bank', 'mercosur', 'opec+'] }
+    ];
+
+    const SUPPLIER_TO_POLE = {
+      'united states': 'US', 'usa': 'US', 'united kingdom': 'US', 'uk': 'US', 'japan': 'US', 'south korea': 'US', 'canada': 'US', 'australia': 'US', 'israel': 'US',
+      'china': 'CN',
+      'france': 'EU', 'germany': 'EU', 'italy': 'EU', 'spain': 'EU', 'netherlands': 'EU', 'sweden': 'EU', 'poland': 'EU', 'eu': 'EU',
+      'russia': 'RU', 'belarus': 'RU',
+      'india': 'GS', 'brazil': 'GS', 'turkey': 'GS', 'türkiye': 'GS', 'south africa': 'GS', 'uae': 'GS', 'iran': 'GS'
+    };
+
+    const COUNTRY_ALIASES = {
+      IND: ['India', 'Indian', 'New Delhi', 'Modi', 'Jaishankar'],
+      BRA: ['Brazil', 'Brazilian', 'Brasilia', 'Lula'],
+      TUR: ['Turkey', 'Türkiye', 'Turkish', 'Ankara', 'Erdogan', 'Fidan'],
+      SAU: ['Saudi Arabia', 'Saudi', 'Riyadh', 'Mohammed bin Salman', 'MBS'],
+      IDN: ['Indonesia', 'Indonesian', 'Jakarta', 'Prabowo'],
+      DEU: ['Germany', 'German', 'Berlin', 'Bundeswehr'],
+      ZAF: ['South Africa', 'South African', 'Pretoria', 'Ramaphosa'],
+      SGP: ['Singapore', 'Singaporean'],
+      VNM: ['Vietnam', 'Vietnamese', 'Hanoi'],
+      POL: ['Poland', 'Polish', 'Warsaw'],
+      JPN: ['Japan', 'Japanese', 'Tokyo'],
+      KOR: ['South Korea', 'Korean', 'Seoul']
+    };
+
+    const DEFAULT_RSS_FEEDS = [
+      { id: 'unnews', name: 'UN News', url: 'https://news.un.org/feed/subscribe/en/news/all/rss.xml', enabled: true },
+      { id: 'diplomat', name: 'The Diplomat', url: 'https://thediplomat.com/feed/', enabled: true },
+      { id: 'wotr', name: 'War on the Rocks', url: 'https://warontherocks.com/feed/', enabled: true },
+      { id: 'brookings', name: 'Brookings', url: 'https://www.brookings.edu/feed/', enabled: true },
+      { id: 'rs', name: 'Responsible Statecraft', url: 'https://responsiblestatecraft.org/feed/', enabled: true },
+      { id: 'bbc', name: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', enabled: true }
+    ];
+
+    // Representative 10-year baselines (2016-2025) across UNGA, Arms, Visits
+    const PRESETS = {
+      IND: {
+        gdeltQuery: '("India" OR "New Delhi" OR "Modi" OR "Jaishankar") (summit OR visit OR UN vote OR resolution OR BRICS OR Quad OR arms OR defense OR Russia OR China OR "United States")',
+        unga: {
+          US: [34, 35, 36, 37, 38, 40, 41, 42, 43, 44],
+          CN: [68, 67, 65, 63, 60, 58, 56, 55, 56, 57],
+          EU: [44, 45, 46, 47, 48, 50, 50, 51, 52, 52],
+          RU: [65, 65, 64, 64, 63, 63, 64, 63, 62, 61],
+          GS: [84, 84, 85, 85, 86, 86, 87, 88, 88, 89]
+        },
+        arms: {
+          US: [14, 16, 15, 18, 20, 22, 24, 26, 28, 30],
+          CN: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          EU: [12, 14, 16, 20, 24, 28, 30, 32, 33, 34],
+          RU: [68, 64, 62, 56, 50, 46, 42, 38, 36, 34],
+          GS: [6, 6, 7, 6, 6, 4, 4, 4, 3, 2]
+        },
+        visits: {
+          US: [58, 60, 62, 65, 68, 72, 74, 78, 76, 77],
+          CN: [52, 48, 55, 54, 32, 30, 32, 36, 44, 52],
+          EU: [54, 56, 58, 60, 62, 66, 70, 72, 74, 76],
+          RU: [66, 65, 66, 68, 64, 62, 60, 58, 62, 60],
+          GS: [72, 74, 75, 76, 78, 80, 82, 86, 86, 87]
+        },
+        demoEvents: [
+          { daysAgo: 6, source: 'GDELT (The Hindu)', type: 'gdelt', title: 'Jaishankar hosts European Union foreign policy talks on defense procurement and trade', url: '#' },
+          { daysAgo: 5, source: 'UN News', type: 'rss', title: 'India abstains in UN General Assembly resolution vote while backing Global South development text', url: '#' },
+          { daysAgo: 4, source: 'GDELT (Reuters)', type: 'gdelt', title: 'New Delhi and Washington expand Quad maritime defense and fighter jet engine agreement', url: '#' },
+          { daysAgo: 2, source: 'The Diplomat', type: 'rss', title: 'India and China hold high-level diplomatic talks following BRICS summit border thaw', url: '#' },
+          { daysAgo: 1, source: 'GDELT (Economic Times)', type: 'gdelt', title: 'Modi holds Moscow bilateral summit on energy supplies and legacy Russian arms deliveries', url: '#' }
+        ]
+      },
+      BRA: {
+        gdeltQuery: '("Brazil" OR "Brasilia" OR "Lula") (summit OR visit OR UN vote OR BRICS OR Mercosur OR China OR "United States" OR defense)',
+        unga: {
+          US: [42, 40, 41, 48, 50, 48, 46, 42, 40, 39],
+          CN: [74, 75, 75, 68, 66, 68, 72, 76, 78, 79],
+          EU: [58, 57, 56, 54, 52, 54, 56, 58, 59, 60],
+          RU: [62, 63, 62, 58, 56, 58, 61, 64, 65, 65],
+          GS: [86, 86, 85, 80, 79, 82, 85, 89, 90, 91]
+        },
+        arms: {
+          US: [32, 30, 28, 30, 28, 26, 25, 24, 24, 23],
+          CN: [2, 2, 3, 3, 4, 4, 5, 6, 7, 8],
+          EU: [56, 58, 60, 58, 60, 62, 62, 62, 61, 61],
+          RU: [6, 6, 5, 5, 4, 4, 3, 2, 2, 2],
+          GS: [4, 4, 4, 4, 4, 4, 5, 6, 6, 6]
+        },
+        visits: {
+          US: [54, 52, 54, 68, 64, 56, 58, 62, 58, 54],
+          CN: [64, 66, 68, 62, 60, 64, 70, 78, 82, 84],
+          EU: [60, 58, 56, 48, 46, 52, 60, 68, 70, 72],
+          RU: [48, 46, 45, 44, 42, 46, 48, 50, 52, 50],
+          GS: [78, 76, 74, 68, 66, 74, 80, 88, 90, 91]
+        },
+        demoEvents: [
+          { daysAgo: 5, source: 'GDELT (Reuters)', type: 'gdelt', title: 'Lula hosts Chinese Belt and Road diplomatic delegation in Brasilia on infrastructure deals', url: '#' },
+          { daysAgo: 3, source: 'GDELT (Folha)', type: 'gdelt', title: 'Brazil and European Union finalize Mercosur trade and French submarine defense talks', url: '#' },
+          { daysAgo: 2, source: 'Brookings', type: 'rss', title: 'Brasilia Champions BRICS+ Multilateral Reform While Navigating US Tariff Friction', url: '#' },
+          { daysAgo: 1, source: 'UN News', type: 'rss', title: 'Brazil backs Global South UN General Assembly ceasefire and climate finance resolution', url: '#' }
+        ]
+      },
+      TUR: {
+        gdeltQuery: '("Turkey" OR "Türkiye" OR "Ankara" OR "Erdogan") (NATO OR summit OR visit OR BRICS OR Russia OR China OR "European Union" OR F-16)',
+        unga: {
+          US: [48, 47, 46, 45, 45, 46, 48, 45, 43, 42],
+          CN: [62, 63, 64, 64, 65, 65, 64, 66, 68, 69],
+          EU: [60, 59, 58, 58, 57, 58, 60, 59, 58, 58],
+          RU: [54, 56, 57, 58, 57, 56, 52, 54, 56, 57],
+          GS: [74, 75, 76, 76, 77, 77, 78, 80, 81, 82]
+        },
+        arms: {
+          US: [58, 52, 46, 36, 32, 34, 38, 42, 46, 50],
+          CN: [2, 2, 3, 4, 4, 4, 4, 5, 6, 7],
+          EU: [28, 28, 26, 26, 28, 30, 32, 34, 34, 32],
+          RU: [10, 16, 23, 32, 34, 30, 24, 17, 12, 9],
+          GS: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+        },
+        visits: {
+          US: [55, 50, 48, 46, 48, 52, 56, 60, 64, 66],
+          CN: [48, 50, 52, 54, 56, 58, 60, 62, 66, 68],
+          EU: [58, 54, 52, 52, 54, 58, 62, 64, 66, 67],
+          RU: [62, 68, 70, 72, 70, 68, 66, 64, 62, 60],
+          GS: [68, 70, 72, 74, 74, 76, 78, 80, 82, 84]
+        },
+        demoEvents: [
+          { daysAgo: 5, source: 'GDELT (Reuters)', type: 'gdelt', title: 'Ankara advances US F-16 fighter jet modernization talks alongside NATO summit diplomacy', url: '#' },
+          { daysAgo: 3, source: 'War on the Rocks', type: 'rss', title: 'Türkiye’s Strategic Hedging: Balancing NATO Deterrence With BRICS+ Outreach', url: '#' },
+          { daysAgo: 2, source: 'GDELT (Daily Sabah)', type: 'gdelt', title: 'Erdogan holds bilateral talks with Putin and Xi Jinping on energy corridors and trade', url: '#' },
+          { daysAgo: 1, source: 'GDELT (Euronews)', type: 'gdelt', title: 'Brussels and Ankara resume European Union customs and security dialogue', url: '#' }
+        ]
+      },
+      SAU: {
+        gdeltQuery: '("Saudi Arabia" OR "Riyadh") (summit OR visit OR "United States" OR China OR Russia OR BRICS OR arms OR defense OR OPEC)',
+        unga: {
+          US: [40, 41, 41, 40, 40, 41, 42, 40, 39, 39],
+          CN: [70, 71, 72, 73, 74, 74, 75, 77, 78, 79],
+          EU: [48, 49, 49, 48, 48, 49, 50, 50, 50, 51],
+          RU: [60, 62, 63, 63, 64, 64, 65, 66, 66, 66],
+          GS: [82, 83, 84, 84, 85, 86, 87, 89, 90, 90]
+        },
+        arms: {
+          US: [66, 64, 62, 60, 58, 56, 54, 52, 50, 50],
+          CN: [4, 5, 6, 8, 10, 12, 14, 16, 17, 18],
+          EU: [26, 27, 28, 28, 27, 27, 26, 26, 26, 25],
+          RU: [1, 1, 1, 1, 2, 2, 2, 2, 2, 2],
+          GS: [3, 3, 3, 3, 3, 3, 4, 4, 5, 5]
+        },
+        visits: {
+          US: [68, 72, 66, 62, 60, 58, 62, 66, 70, 72],
+          CN: [52, 56, 58, 62, 64, 68, 76, 80, 82, 84],
+          EU: [56, 58, 56, 54, 54, 58, 62, 64, 66, 68],
+          RU: [54, 58, 60, 62, 64, 64, 66, 68, 66, 64],
+          GS: [74, 76, 78, 80, 80, 82, 86, 90, 91, 92]
+        },
+        demoEvents: [
+          { daysAgo: 5, source: 'GDELT (Reuters)', type: 'gdelt', title: 'Riyadh and Washington negotiate strategic defense pact and advanced US arms transfers', url: '#' },
+          { daysAgo: 3, source: 'GDELT (SCMP)', type: 'gdelt', title: 'Saudi Arabia and China sign tech, missile, and Belt and Road investment agreements', url: '#' },
+          { daysAgo: 1, source: 'Responsible Statecraft', type: 'rss', title: 'How Saudi Arabia Uses Multi-Alignment Between Washington, Beijing, and BRICS+', url: '#' }
+        ]
+      },
+      IDN: {
+        gdeltQuery: '("Indonesia" OR "Jakarta" OR "Prabowo") (summit OR visit OR ASEAN OR China OR "United States" OR BRICS OR defense OR arms)',
+        unga: {
+          US: [35, 35, 36, 36, 37, 38, 39, 38, 37, 37],
+          CN: [74, 75, 75, 76, 76, 76, 75, 77, 78, 79],
+          EU: [46, 46, 47, 47, 48, 49, 50, 50, 51, 51],
+          RU: [64, 64, 65, 65, 65, 64, 63, 64, 65, 65],
+          GS: [88, 88, 89, 89, 90, 90, 91, 91, 92, 93]
+        },
+        arms: {
+          US: [26, 26, 25, 24, 24, 25, 26, 28, 30, 31],
+          CN: [10, 11, 12, 12, 13, 14, 14, 15, 16, 16],
+          EU: [34, 34, 35, 36, 38, 40, 42, 42, 41, 41],
+          RU: [16, 15, 14, 12, 10, 8, 6, 4, 3, 2],
+          GS: [14, 14, 14, 16, 15, 13, 12, 11, 10, 10]
+        },
+        visits: {
+          US: [54, 56, 56, 58, 60, 62, 66, 68, 70, 71],
+          CN: [66, 68, 70, 72, 74, 76, 78, 80, 84, 85],
+          EU: [52, 54, 54, 56, 58, 60, 64, 66, 68, 70],
+          RU: [46, 46, 48, 48, 46, 46, 48, 50, 54, 52],
+          GS: [84, 84, 85, 86, 86, 88, 90, 91, 93, 94]
+        },
+        demoEvents: [
+          { daysAgo: 4, source: 'The Diplomat', type: 'rss', title: 'Jakarta Deepens BRICS+ and China Infrastructure Ties While Procuring French Rafale Jets', url: '#' },
+          { daysAgo: 2, source: 'GDELT (Nikkei)', type: 'gdelt', title: 'Indonesia hosts joint military exercise with US forces and ASEAN partners', url: '#' },
+          { daysAgo: 1, source: 'GDELT (Antara)', type: 'gdelt', title: 'Prabowo concludes Beijing state visit and Washington defense talks in balancing tour', url: '#' }
+        ]
+      },
+      DEU: {
+        gdeltQuery: '("Germany" OR "German" OR "Berlin" OR "Scholz" OR "Merz") (NATO OR summit OR visit OR "European Union" OR "United States" OR China OR UN vote)',
+        unga: {
+          US: [78, 76, 75, 75, 76, 78, 82, 82, 81, 80],
+          CN: [42, 43, 44, 43, 42, 40, 34, 32, 31, 30],
+          EU: [95, 95, 96, 96, 96, 97, 98, 98, 98, 98],
+          RU: [32, 31, 30, 30, 28, 26, 14, 12, 11, 10],
+          GS: [50, 51, 52, 52, 51, 50, 48, 48, 47, 47]
+        },
+        arms: {
+          US: [42, 44, 46, 48, 50, 52, 58, 62, 66, 68],
+          CN: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          EU: [54, 52, 50, 48, 46, 44, 38, 34, 30, 28],
+          RU: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          GS: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+        },
+        visits: {
+          US: [78, 72, 70, 68, 70, 78, 84, 86, 84, 82],
+          CN: [68, 68, 70, 68, 64, 58, 48, 44, 46, 44],
+          EU: [92, 92, 94, 94, 95, 95, 96, 96, 96, 96],
+          RU: [44, 42, 40, 38, 34, 28, 10, 6, 5, 5],
+          GS: [54, 54, 56, 56, 56, 58, 60, 62, 64, 64]
+        },
+        demoEvents: [
+          { daysAgo: 4, source: 'GDELT (DW)', type: 'gdelt', title: 'Berlin and Paris lead European Union defense summit alongside NATO Washington consultations', url: '#' },
+          { daysAgo: 2, source: 'GDELT (Reuters)', type: 'gdelt', title: 'Germany accelerates US Patriot missile and F-35 procurement while de-risking China trade', url: '#' },
+          { daysAgo: 1, source: 'UN News', type: 'rss', title: 'Germany votes with EU and US bloc on UN General Assembly Ukraine resolution', url: '#' }
+        ]
+      }
+    };
+
+    // Global State
+    let wbCache = {};
+    let lastGdeltCallTs = 0;
+    let customUngaData = null;   // { byYear: { 2022: { US: 42, CN: 56, ... } } }
+    let customSipriData = null;  // { byYear: { 2022: { US: 24, ... } } }
+    let customVisitsData = null; // { byYear: { 2022: { US: 70, ... } } }
+    let currentRssFeeds = JSON.parse(JSON.stringify(DEFAULT_RSS_FEEDS));
+    let liveEventsBuffer = [];
+    let lastStreamLabel = 'INITIALIZING';
+    let timelineChartInstance = null;
+    let radarChartInstance = null;
+    let autoRefreshTimer = null;
+    let countdownSec = 0;
+    let lastModelState = null;
+
+    // =========================================================================
+    // 2. INITIALIZATION & CONTINUOUS POLLING ENGINE
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      document.getElementById('ungaCsvInput').addEventListener('change', e => handleCsvUpload(e, 'unga'));
+      document.getElementById('sipriCsvInput').addEventListener('change', e => handleCsvUpload(e, 'sipri'));
+      document.getElementById('visitsCsvInput').addEventListener('change', e => handleCsvUpload(e, 'visits'));
+      renderRssCheckboxes();
+      await populateFullCountryList();
+      loadPreset('IND');
+      configureAutoRefresh();
+    });
+
+    function configureAutoRefresh() {
+      if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+      const sec = parseInt(document.getElementById('autoRefreshSelect').value, 10);
+      const dot = document.getElementById('liveDot');
+      const lbl = document.getElementById('liveStatusLabel');
+
+      if (!sec) {
+        dot.className = 'w-2 h-2 rounded-full bg-gray-500';
+        lbl.textContent = 'LIVE OFF';
+        lbl.className = 'text-[11px] font-semibold text-gray-400';
+        document.getElementById('countdownLabel').textContent = '--:--';
+        return;
+      }
+
+      dot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+      lbl.textContent = 'LIVE AUTO';
+      lbl.className = 'text-[11px] font-semibold text-cyan-300';
+      countdownSec = sec;
+      updateCountdownDisplay();
+
+      autoRefreshTimer = setInterval(() => {
+        countdownSec--;
+        if (countdownSec <= 0) {
+          countdownSec = sec;
+          syncLiveDiplomaticStream(false);
+        }
+        updateCountdownDisplay();
+      }, 1000);
+    }
+
+    function updateCountdownDisplay() {
+      const m = String(Math.floor(countdownSec / 60)).padStart(2, '0');
+      const s = String(countdownSec % 60).padStart(2, '0');
+      document.getElementById('countdownLabel').textContent = `${m}:${s}`;
+    }
+
+    async function populateFullCountryList() {
+      try {
+        const res = await fetch('https://api.worldbank.org/v2/country?format=json&per_page=350');
+        const json = await res.json();
+        if (Array.isArray(json) && Array.isArray(json[1])) {
+          const select = document.getElementById('countrySelect');
+          const cur = select.value;
+          const list = json[1].filter(c => c.region && c.region.id !== 'NA').sort((a, b) => a.name.localeCompare(b.name));
+          if (list.length > 20) {
+            select.innerHTML = list.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(c.id)})</option>`).join('');
+            select.value = cur || 'IND';
+          }
+        }
+      } catch (_) {}
+    }
+
+    function loadPreset(code) {
+      document.getElementById('countrySelect').value = code;
+      onCountryChanged();
+    }
+
+    function onCountryChanged() {
+      const code = document.getElementById('countrySelect').value;
+      const name = getCleanCountryName();
+      liveEventsBuffer = [];
+      if (PRESETS[code]) {
+        document.getElementById('gdeltQuery').value = PRESETS[code].gdeltQuery;
+      } else {
+        const terms = COUNTRY_ALIASES[code] ? COUNTRY_ALIASES[code].slice(0, 2).map(t => `"${t}"`).join(' OR ') : `"${name}"`;
+        document.getElementById('gdeltQuery').value = `(${terms}) (summit OR visit OR UN vote OR BRICS OR NATO OR arms OR China OR "United States" OR Russia OR "European Union")`;
+      }
+      fetchWorldBankSipri(code);
+      recomputeAlignment();
+      syncLiveDiplomaticStream(false);
+    }
+
+    function onWeightChange() {
+      document.getElementById('wUngaLbl').textContent = document.getElementById('wUnga').value + '%';
+      document.getElementById('wArmsLbl').textContent = document.getElementById('wArms').value + '%';
+      document.getElementById('wVisitsLbl').textContent = document.getElementById('wVisits').value + '%';
+      recomputeAlignment();
+    }
+
+    // =========================================================================
+    // 3. LIVE WORLD BANK SIPRI + LIVE GDELT / RSS DIPLOMATIC STREAM
+    // =========================================================================
+    async function fetchWorldBankSipri(code) {
+      document.getElementById('wbArmsStatus').textContent = 'Fetching SIPRI...';
+      try {
+        const k = `ARMS:${code}`;
+        let series = wbCache[k];
+        if (!series) {
+          const res = await fetch(`https://api.worldbank.org/v2/country/${encodeURIComponent(code)}/indicator/MS.MIL.MPRT.KD?format=json&per_page=40`);
+          const json = await res.json();
+          series = (Array.isArray(json) && Array.isArray(json[1]))
+            ? json[1].filter(r => r.value !== null).map(r => ({ year: parseInt(r.date, 10), value: Number(r.value) })).sort((a, b) => a.year - b.year)
+            : [];
+          wbCache[k] = series;
+        }
+        if (series.length >= 2) {
+          const latest = series[series.length - 1];
+          const base = series[Math.max(0, series.length - 6)];
+          const pct = base.value > 0 ? ((latest.value - base.value) / base.value) * 100 : 0;
+          document.getElementById('wbArmsTotal').textContent = `${latest.value.toLocaleString()} TIV (${latest.year})`;
+          document.getElementById('wbArmsTrend').textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (${base.year}→${latest.year})`;
+          document.getElementById('wbArmsStatus').textContent = 'SIPRI Live';
+        } else {
+          document.getElementById('wbArmsTotal').textContent = 'No major imports';
+          document.getElementById('wbArmsTrend').textContent = 'N/A';
+          document.getElementById('wbArmsStatus').textContent = 'WB Checked';
+        }
+      } catch (_) {
+        document.getElementById('wbArmsStatus').textContent = 'Offline';
+      }
+    }
+
+    async function syncLiveDiplomaticStream(forceDemo = false) {
+      const btn = document.getElementById('refreshLiveBtn');
+      const code = document.getElementById('countrySelect').value;
+      const name = getCleanCountryName();
+      btn.disabled = true; btn.textContent = '↻ Syncing...';
+
+      let incoming = [];
+      let label = '';
+
+      if (forceDemo) {
+        const preset = PRESETS[code];
+        const demoList = preset
+          ? preset.demoEvents
+          : PRESETS.IND.demoEvents.map(ev => ({ ...ev, title: ev.title.replace(/India|New Delhi|Modi|Jaishankar/g, name) }));
+        incoming = demoList.map(ev => {
+          const d = new Date(); d.setDate(d.getDate() - ev.daysAgo);
+          return { date: d, source: ev.source, type: ev.type, title: ev.title, body: ev.title, url: '#' };
+        });
+        label = 'DEMO DIPLOMATIC STREAM';
+        document.getElementById('osintFeedStatus').textContent = 'Demo Active';
+      } else {
+        document.getElementById('osintFeedStatus').textContent = 'Polling GDELT + RSS...';
+        const query = document.getElementById('gdeltQuery').value.trim();
+        const timespan = document.getElementById('gdeltTimespan').value;
+
+        const [gdeltSettled, rssSettled] = await Promise.allSettled([
+          fetchGdeltDiplomatic(query, timespan),
+          fetchDiplomaticRss()
+        ]);
+
+        const gdeltItems = gdeltSettled.status === 'fulfilled' ? gdeltSettled.value : [];
+        const rssItems = rssSettled.status === 'fulfilled' ? rssSettled.value : [];
+        incoming = [...gdeltItems, ...rssItems];
+
+        if (incoming.length === 0 && liveEventsBuffer.length === 0) {
+          btn.disabled = false; btn.textContent = '↻ Refresh';
+          return syncLiveDiplomaticStream(true);
+        }
+        label = `LIVE (${timespan}) · GDELT:${gdeltItems.length} RSS:${rssItems.length}`;
+        document.getElementById('osintFeedStatus').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+      }
+
+      // Deduplicate into rolling buffer
+      const merged = [...incoming, ...liveEventsBuffer];
+      const seen = new Set();
+      liveEventsBuffer = [];
+      for (const ev of merged) {
+        const key = ev.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48);
+        if (key && !seen.has(key)) { seen.add(key); liveEventsBuffer.push(ev); }
+      }
+      liveEventsBuffer = liveEventsBuffer.slice(0, 200);
+      lastStreamLabel = label;
+
+      btn.disabled = false; btn.textContent = '↻ Refresh';
+      recomputeAlignment();
+    }
+
+    async function fetchGdeltDiplomatic(query, timespan) {
+      const now = Date.now();
+      if (now - lastGdeltCallTs < 5500) await new Promise(r => setTimeout(r, 5500 - (now - lastGdeltCallTs)));
+      lastGdeltCallTs = Date.now();
+
+      const fullQuery = `${query} sourcelang:english`;
+      const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(fullQuery)}&mode=artlist&maxrecords=100&timespan=${encodeURIComponent(timespan)}&format=json&sort=DateDesc`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = JSON.parse(await res.text());
+      return (data.articles || []).map(a => ({
+        date: parseGdeltDate(a.seendate),
+        source: `GDELT (${a.domain || 'Press'})`,
+        type: 'gdelt',
+        title: a.title || '',
+        body: a.title || '',
+        url: sanitizeUrl(a.url)
+      })).filter(a => a.title.length > 10);
+    }
+
+    async function fetchDiplomaticRss() {
+      const enabled = currentRssFeeds.filter(f => f.enabled);
+      if (!enabled.length) return [];
+      const resList = await Promise.allSettled(enabled.map(async feed => {
+        const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`);
+        if (!res.ok) return [];
+        const json = await res.json();
+        if (json.status !== 'ok' || !Array.isArray(json.items)) return [];
+        return json.items.map(item => ({
+          date: parseRssDate(item.pubDate),
+          source: feed.name,
+          type: 'rss',
+          title: stripHtml(item.title || ''),
+          body: stripHtml((item.title || '') + ' ' + (item.description || '')).slice(0, 500),
+          url: sanitizeUrl(item.link)
+        }));
+      }));
+      return resList.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
+    }
+
+    // =========================================================================
+    // 4. CSV PARSERS FOR UNGA VOTING, SIPRI ARMS & DIPLOMATIC VISITS
+    // =========================================================================
+    function handleCsvUpload(e, kind) {
+      const file = e.target.files[0]; if (!file) return;
+      Papa.parse(file, {
+        header: true, skipEmptyLines: true,
+        complete: results => {
+          const rows = results.data || [];
+          if (!rows.length) return alert('CSV is empty.');
+          if (kind === 'unga') parseUngaCsv(rows, file.name);
+          if (kind === 'sipri') parseSipriCsv(rows, file.name);
+          if (kind === 'visits') parseVisitsCsv(rows, file.name);
+          recomputeAlignment();
+        }
+      });
+    }
+
+    function parseUngaCsv(rows, filename) {
+      const code = document.getElementById('countrySelect').value;
+      const name = getCleanCountryName().toLowerCase();
+      const fields = Object.keys(rows[0]);
+      const yCol = fields.find(f => /^year$/i.test(f)) || fields.find(f => /year/i.test(f));
+      const cCol = fields.find(f => /iso3|ccode|country/i.test(f));
+      const ipCol = fields.find(f => /idealpointfp|idealpointall|idealpoint/i.test(f));
+
+      const byYear = {};
+      if (ipCol && yCol && cCol) {
+        // Format: Harvard Dataverse IdealPoints CSV (idealpointfp ~ -2.5 to +2.5)
+        // Reference poles approx: US +2.2, EU +1.2, CN -0.7, RU -1.0, GS -0.8
+        const POLE_IP = { US: 2.2, EU: 1.2, CN: -0.7, RU: -1.0, GS: -0.8 };
+        for (const r of rows) {
+          const cVal = String(r[cCol] || '').toLowerCase();
+          if (!cVal.includes(code.toLowerCase()) && !cVal.includes(name)) continue;
+          const yr = parseInt(r[yCol], 10), ip = parseFloat(r[ipCol]);
+          if (isNaN(yr) || isNaN(ip)) continue;
+          byYear[yr] = {};
+          for (const [pId, pIp] of Object.entries(POLE_IP)) {
+            byYear[yr][pId] = Math.max(0, Math.min(100, Math.round(100 - (Math.abs(ip - pIp) / 4.2) * 100)));
+          }
+        }
+      }
+      if (Object.keys(byYear).length === 0) {
+        return alert('Could not match target country in UNGA CSV (expected columns: year, iso3c/Countryname, idealpointfp).');
+      }
+      customUngaData = { byYear, name: filename };
+      document.getElementById('ungaCsvLabel').textContent = `UNGA Loaded: ${filename}`;
+      document.getElementById('clearUngaBtn').classList.remove('hidden');
+    }
+
+    function parseSipriCsv(rows, filename) {
+      const fields = Object.keys(rows[0]);
+      const supCol = fields.find(f => /supplier|seller/i.test(f)) || fields[0];
+      const yrCol = fields.find(f => /year|deliv/i.test(f));
+      const valCol = fields.find(f => /tiv|val|number|amount/i.test(f));
+      if (!yrCol) return alert('SIPRI CSV needs a Year/Delivery year column and Supplier column.');
+
+      const rawYearTotals = {};
+      for (const r of rows) {
+        const sup = String(r[supCol] || '').toLowerCase();
+        const yr = parseInt(String(r[yrCol]).slice(0, 4), 10);
+        const val = valCol ? (parseFloat(r[valCol]) || 1) : 1;
+        if (isNaN(yr)) continue;
+        let pole = 'GS';
+        for (const [k, p] of Object.entries(SUPPLIER_TO_POLE)) { if (sup.includes(k)) { pole = p; break; } }
+        if (!rawYearTotals[yr]) rawYearTotals[yr] = { US: 0, CN: 0, EU: 0, RU: 0, GS: 0, sum: 0 };
+        rawYearTotals[yr][pole] += val;
+        rawYearTotals[yr].sum += val;
+      }
+      const byYear = {};
+      for (const [yr, t] of Object.entries(rawYearTotals)) {
+        if (t.sum <= 0) continue;
+        byYear[yr] = {
+          US: Math.round((t.US / t.sum) * 100),
+          CN: Math.round((t.CN / t.sum) * 100),
+          EU: Math.round((t.EU / t.sum) * 100),
+          RU: Math.round((t.RU / t.sum) * 100),
+          GS: Math.round((t.GS / t.sum) * 100)
+        };
+      }
+      customSipriData = { byYear, name: filename };
+      document.getElementById('sipriCsvLabel').textContent = `SIPRI Loaded: ${filename}`;
+      document.getElementById('clearSipriBtn').classList.remove('hidden');
+    }
+
+    function parseVisitsCsv(rows, filename) {
+      const fields = Object.keys(rows[0]);
+      const yrCol = fields.find(f => /year|date/i.test(f)) || fields[0];
+      const partnerCol = fields.find(f => /partner|country|destination|pole/i.test(f)) || fields[1];
+      const byYear = {};
+      for (const r of rows) {
+        const yr = parseInt(String(r[yrCol]).slice(0, 4), 10);
+        const pt = String(r[partnerCol] || '').toLowerCase();
+        if (isNaN(yr)) continue;
+        let pole = 'GS';
+        for (const [k, p] of Object.entries(SUPPLIER_TO_POLE)) { if (pt.includes(k)) { pole = p; break; } }
+        if (!byYear[yr]) byYear[yr] = { US: 40, CN: 40, EU: 40, RU: 40, GS: 40 };
+        byYear[yr][pole] = Math.min(100, byYear[yr][pole] + 15);
+      }
+      customVisitsData = { byYear, name: filename };
+      document.getElementById('visitsCsvLabel').textContent = `Visits Loaded: ${filename}`;
+      document.getElementById('clearVisitsBtn').classList.remove('hidden');
+    }
+
+    function clearCsv(kind) {
+      if (kind === 'unga') { customUngaData = null; document.getElementById('ungaCsvInput').value = ''; document.getElementById('ungaCsvLabel').textContent = 'Upload UNGA Ideal Points / Votes CSV (Dataverse)'; document.getElementById('clearUngaBtn').classList.add('hidden'); }
+      if (kind === 'sipri') { customSipriData = null; document.getElementById('sipriCsvInput').value = ''; document.getElementById('sipriCsvLabel').textContent = 'Upload SIPRI Arms Register CSV (Supplier/Year/TIV)'; document.getElementById('clearSipriBtn').classList.add('hidden'); }
+      if (kind === 'visits') { customVisitsData = null; document.getElementById('visitsCsvInput').value = ''; document.getElementById('visitsCsvLabel').textContent = 'Upload Diplomatic Visits CSV (Year/Partner/Level)'; document.getElementById('clearVisitsBtn').classList.add('hidden'); }
+      recomputeAlignment();
+    }
+
+    // =========================================================================
+    // 5. LONGITUDINAL SIMILARITY, LIVE 2026 NODE & HEDGING COMPUTATION
+    // =========================================================================
+    function recomputeAlignment() {
+      const code = document.getElementById('countrySelect').value;
+      const countryName = getCleanCountryName();
+      const preset = PRESETS[code];
+
+      // Weights
+      const wU = Number(document.getElementById('wUnga').value);
+      const wA = Number(document.getElementById('wArms').value);
+      const wV = Number(document.getElementById('wVisits').value);
+      const wSum = Math.max(1, wU + wA + wV);
+
+      // Classify live diplomatic events against the 5 Poles
+      const aliases = COUNTRY_ALIASES[code] || [countryName];
+      const aliasRegex = new RegExp(`\\b(${aliases.map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+      const DIPLO_POS = ['summit', 'visit', 'talks', 'agreement', 'deal', 'pact', 'joint', 'exercise', 'partnership', 'coop', 'aid', 'approve', 'back', 'host'];
+      const DIPLO_NEG = ['sanctions', 'tariff', 'clash', 'dispute', 'warn', 'friction', 'condemn', 'expel', 'tension', 'boycott'];
+
+      const poleLiveDelta = { US: 0, CN: 0, EU: 0, RU: 0, GS: 0 };
+      const taggedEvents = [];
+
+      for (const ev of liveEventsBuffer) {
+        const isRel = ev.type === 'gdelt' ? true : aliasRegex.test(ev.body || ev.title);
+        if (!isRel) continue;
+        const txt = (ev.body || ev.title).toLowerCase();
+        const matchedPoles = POLES.filter(p => p.keywords.some(kw => txt.includes(kw))).map(p => p.id);
+        if (!matchedPoles.length) continue;
+
+        const pos = DIPLO_POS.filter(w => txt.includes(w)).length;
+        const neg = DIPLO_NEG.filter(w => txt.includes(w)).length;
+        const sig = pos > 0 || neg > 0 ? (pos - neg) : 0.8; // diplomatic mention counts mildly positive unless friction
+        const category = /un vote|general assembly|resolution|abstain/i.test(txt) ? 'UN VOTE' : /arms|fighter|missile|jet|defense|exercise|procurement/i.test(txt) ? 'ARMS / SEC' : 'DIPLO VISIT';
+
+        matchedPoles.forEach(pId => { poleLiveDelta[pId] += sig * (ev.type === 'rss' ? 1.5 : 1.0); });
+        taggedEvents.push({ ...ev, poles: matchedPoles, impact: sig, category });
+      }
+
+      // Build 2016..2025 + "2026 LIVE" matrix
+      const labels = [...YEARS.map(String), '2026 LIVE'];
+      const mode = document.getElementById('timelineModeSelect').value;
+
+      // Default generic middle-power baseline if country isn't one of the 6 presets
+      const genericSeries = { US: [50,50,50,50,50,50,50,50,50,50], CN: [50,50,50,50,50,50,50,50,50,50], EU: [55,55,55,55,55,55,55,55,55,55], RU: [35,35,35,35,35,35,30,30,30,30], GS: [65,65,65,65,65,65,65,65,65,65] };
+
+      const poleSeries = {};
+      const latestBreakdown = {};
+
+      for (const p of POLES) {
+        const pid = p.id;
+        const arr = [];
+        for (let i = 0; i < YEARS.length; i++) {
+          const yr = YEARS[i];
+          const u = customUngaData?.byYear[yr]?.[pid] ?? (preset ? preset.unga[pid][i] : genericSeries[pid][i]);
+          const a = customSipriData?.byYear[yr]?.[pid] ?? (preset ? preset.arms[pid][i] : genericSeries[pid][i]);
+          const v = customVisitsData?.byYear[yr]?.[pid] ?? (preset ? preset.visits[pid][i] : genericSeries[pid][i]);
+          const comp = Math.round((u * wU + a * wA + v * wV) / wSum);
+          arr.push(mode === 'unga' ? u : mode === 'arms' ? a : mode === 'visits' ? v : comp);
+        }
+
+        // Compute 2026 LIVE node from 2025 baseline + live OSINT diplomatic momentum
+        const u25 = customUngaData?.byYear[2025]?.[pid] ?? (preset ? preset.unga[pid][9] : genericSeries[pid][9]);
+        const a25 = customSipriData?.byYear[2025]?.[pid] ?? (preset ? preset.arms[pid][9] : genericSeries[pid][9]);
+        const v25 = customVisitsData?.byYear[2025]?.[pid] ?? (preset ? preset.visits[pid][9] : genericSeries[pid][9]);
+        const liveShift = Math.round(Math.tanh(poleLiveDelta[pid] / 4) * 14);
+        const v26 = Math.max(0, Math.min(100, v25 + liveShift));
+        const comp26 = Math.round((u25 * wU + a25 * wA + v26 * wV) / wSum);
+
+        arr.push(mode === 'unga' ? u25 : mode === 'arms' ? a25 : mode === 'visits' ? v26 : comp26);
+        poleSeries[pid] = arr;
+
+        const score2021 = arr[5]; // index 5 = 2021
+        const score2026 = arr[10]; // index 10 = 2026 LIVE
+        latestBreakdown[pid] = { pole: p, u: u25, a: a25, v: v26, total: score2026, shift5yr: score2026 - score2021, liveShift };
+      }
+
+      // Cross-Camp Hedging Index (0-100): West (US+EU) vs. East/Global South (CN+RU+GS)
+      const west = (latestBreakdown.US.total + latestBreakdown.EU.total) / 2;
+      const eastSouth = (latestBreakdown.CN.total + latestBreakdown.RU.total * 0.6 + latestBreakdown.GS.total * 1.1) / 2.7;
+      const balanceRatio = Math.min(west, eastSouth) / Math.max(west, eastSouth, 1);
+      const hedgingIndex = Math.min(99, Math.round(balanceRatio * 100));
+
+      lastModelState = { countryName, labels, poleSeries, latestBreakdown, hedgingIndex, taggedEvents };
+      renderAll(lastModelState);
+    }
+
+    function renderAll(st) {
+      const items = Object.values(st.latestBreakdown);
+      const primary = [...items].sort((a, b) => b.total - a.total)[0];
+      const biggestPivot = [...items].sort((a, b) => Math.abs(b.shift5yr) - Math.abs(a.shift5yr))[0];
+
+      document.getElementById('kpiPrimaryPole').textContent = primary.pole.name;
+      document.getElementById('kpiPrimaryScore').textContent = `Alignment: ${primary.total}/100`;
+      document.getElementById('kpiHedgingScore').textContent = st.hedgingIndex;
+      document.getElementById('kpiHedgingLabel').textContent = st.hedgingIndex >= 72 ? 'Active Multi-Alignment' : st.hedgingIndex >= 45 ? 'Selective Hedging' : 'Bloc-Anchored';
+
+      document.getElementById('kpiPivotPole').textContent = biggestPivot.pole.name;
+      document.getElementById('kpiPivotDelta').textContent = `${biggestPivot.shift5yr >= 0 ? '+' : ''}${biggestPivot.shift5yr} pts (2021→LIVE)`;
+
+      const regimeEl = document.getElementById('kpiRegimeBadge');
+      if (st.hedgingIndex >= 70) {
+        regimeEl.textContent = 'STRATEGIC HEDGER';
+        regimeEl.className = 'mt-1.5 inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+      } else if (st.hedgingIndex >= 45) {
+        regimeEl.textContent = 'BALANCED PIVOT';
+        regimeEl.className = 'mt-1.5 inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+      } else {
+        regimeEl.textContent = 'POLE-ALIGNED';
+        regimeEl.className = 'mt-1.5 inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30';
+      }
+      document.getElementById('kpiStreamCount').textContent = `${st.taggedEvents.length} live diplomatic signals`;
+
+      // Pivot Alert Banner
+      const pivotTag = document.getElementById('pivotAlertTag');
+      const hasBigPivot = Math.abs(biggestPivot.shift5yr) >= 8 || Math.abs(biggestPivot.liveShift) >= 5;
+      pivotTag.classList.toggle('hidden', !hasBigPivot);
+      document.getElementById('systemicSummaryText').textContent = `${st.countryName} exhibits a Hedging Index of ${st.hedgingIndex}/100 with strongest structural proximity to ${primary.pole.name} (${primary.total}/100). Over the 5-year window into 2026 LIVE, the sharpest shift is ${biggestPivot.shift5yr >= 0 ? 'toward' : 'away from'} ${biggestPivot.pole.name} (${biggestPivot.shift5yr >= 0 ? '+' : ''}${biggestPivot.shift5yr} pts; live OSINT modifier ${biggestPivot.liveShift >= 0 ? '+' : ''}${biggestPivot.liveShift}).`;
+
+      // Ticker
+      if (st.taggedEvents.length) {
+        const top = st.taggedEvents[0];
+        document.getElementById('diplomaticTicker').innerHTML = `<span class="text-cyan-400 font-semibold mr-1.5">DIPLOMATIC PULSE [${top.poles.join('/')}]:</span><a href="${top.url}" target="_blank" rel="noopener" class="hover:underline text-gray-200">${escapeHtml(top.title)}</a>`;
+      }
+
+      // Data Source Badge
+      const sources = [];
+      if (customUngaData) sources.push('Custom UNGA');
+      if (customSipriData) sources.push('Custom SIPRI');
+      if (customVisitsData) sources.push('Custom Visits');
+      document.getElementById('dataSourceBadge').textContent = sources.length ? sources.join(' + ') + ' + Live OSINT' : lastStreamLabel;
+
+      // Table
+      document.getElementById('poleTableBody').innerHTML = items.map(it => `
+        <tr class="hover:bg-gray-800/40">
+          <td class="py-2.5 px-3 font-medium text-white flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${it.pole.color}"></span>${escapeHtml(it.pole.name)}</td>
+          <td class="py-2.5 px-2 text-center font-mono text-gray-300">${it.u}</td>
+          <td class="py-2.5 px-2 text-center font-mono text-gray-300">${it.a}</td>
+          <td class="py-2.5 px-2 text-center font-mono text-cyan-300">${it.v} <span class="text-[10px] text-gray-500">(${it.liveShift >= 0 ? '+' : ''}${it.liveShift})</span></td>
+          <td class="py-2.5 px-2 text-center font-mono font-bold text-white">${it.total}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-semibold ${it.shift5yr > 0 ? 'text-emerald-400' : it.shift5yr < 0 ? 'text-rose-400' : 'text-gray-400'}">${it.shift5yr >= 0 ? '+' : ''}${it.shift5yr}</td>
+        </tr>`).join('');
+
+      renderTimelineChart(st);
+      renderRadarChart(st);
+      renderDiplomaticFeed();
+    }
+
+    function renderTimelineChart(st) {
+      const ctx = document.getElementById('alignmentTimelineChart').getContext('2d');
+      if (timelineChartInstance) timelineChartInstance.destroy();
+      timelineChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: st.labels,
+          datasets: POLES.map(p => ({
+            label: p.name,
+            data: st.poleSeries[p.id],
+            borderColor: p.color,
+            backgroundColor: 'transparent',
+            borderWidth: 2.2,
+            tension: 0.25,
+            pointRadius: st.labels.map((_, idx) => idx === st.labels.length - 1 ? 5 : 2.5),
+            pointBackgroundColor: p.color
+          }))
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#9ca3af', font: { size: 10 } }, grid: { color: '#1f2937' } },
+            y: { min: 0, max: 100, ticks: { color: '#9ca3af', font: { size: 10 } }, grid: { color: '#1f2937' } }
+          },
+          plugins: { legend: { labels: { color: '#d1d5db', font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function renderRadarChart(st) {
+      const ctx = document.getElementById('poleRadarChart').getContext('2d');
+      if (radarChartInstance) radarChartInstance.destroy();
+      radarChartInstance = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: POLES.map(p => p.name.replace(' / ', '\n/ ')),
+          datasets: [
+            { label: '2026 LIVE', data: POLES.map(p => st.poleSeries[p.id][10]), backgroundColor: 'rgba(56, 189, 248, 0.22)', borderColor: '#38bdf8', borderWidth: 2 },
+            { label: '2021 Baseline', data: POLES.map(p => st.poleSeries[p.id][5]), backgroundColor: 'rgba(156, 163, 175, 0.12)', borderColor: '#6b7280', borderDash: [4, 3], borderWidth: 1.5 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { r: { min: 0, max: 100, ticks: { stepSize: 25, color: '#6b7280', backdropColor: 'transparent', font: { size: 9 } }, grid: { color: '#1f2937' }, angleLines: { color: '#1f2937' }, pointLabels: { color: '#d1d5db', font: { size: 10 } } } },
+          plugins: { legend: { labels: { color: '#d1d5db', font: { size: 10 } } } }
+        }
+      });
+    }
+
+    function renderDiplomaticFeed() {
+      if (!lastModelState) return;
+      const filter = document.getElementById('poleFilterSelect').value;
+      const list = lastModelState.taggedEvents.filter(ev => filter === 'ALL' || ev.poles.includes(filter));
+      document.getElementById('diplomaticFeedStats').textContent = `Showing ${list.length} pole-linked diplomatic/arms/UN signals`;
+      document.getElementById('diplomaticFeedList').innerHTML = list.slice(0, 50).map(ev => `
+        <div class="p-3 hover:bg-gray-800/40 transition">
+          <div class="flex items-center gap-2 flex-wrap mb-1">
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-300">${escapeHtml(ev.source)}</span>
+            <span class="text-[10px] text-gray-500">${formatDateYMD(ev.date)}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">${ev.category}</span>
+            ${ev.poles.map(pId => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-mono">${pId}</span>`).join('')}
+            <span class="text-[10px] font-mono ${ev.impact >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${ev.impact >= 0 ? '+Alignment' : '-Friction'}</span>
+          </div>
+          <a href="${ev.url}" target="_blank" rel="noopener" class="block text-xs text-gray-200 hover:text-cyan-300 font-medium">${escapeHtml(ev.title)}</a>
+        </div>`).join('') || `<div class="p-6 text-center text-xs text-gray-500">No diplomatic signals matched this pole filter yet.</div>`;
+    }
+
+    // =========================================================================
+    // 6. RSS CONTROLS, EXPORT & UTILITIES
+    // =========================================================================
+    function renderRssCheckboxes() {
+      document.getElementById('rssFeedList').innerHTML = currentRssFeeds.map((f, i) => `
+        <label class="flex items-center gap-1.5 bg-gray-950/70 border border-gray-800 rounded px-2 py-1 cursor-pointer">
+          <input type="checkbox" ${f.enabled ? 'checked' : ''} onchange="currentRssFeeds[${i}].enabled = this.checked" class="rounded bg-gray-900 border-gray-700 text-cyan-500" />
+          <span class="truncate text-gray-300">${escapeHtml(f.name)}</span>
+        </label>`).join('');
+    }
+
+    function addCustomRss() {
+      const inp = document.getElementById('customRssUrl'), url = inp.value.trim();
+      if (!url || !/^https?:\/\//i.test(url)) return alert('Enter a valid http(s) RSS URL.');
+      let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
+      currentRssFeeds.push({ id: 'c_' + Date.now(), name: host, url, enabled: true });
+      inp.value = ''; renderRssCheckboxes();
+    }
+
+    function exportAlignmentDossier() {
+      if (!lastModelState) return;
+      const st = lastModelState;
+      const lines = [
+        `# Systemic Alignment & Hedging Dossier: ${st.countryName}`,
+        `**Hedging Index:** ${st.hedgingIndex} / 100 | **Live Stream:** ${lastStreamLabel}`, ``,
+        document.getElementById('systemicSummaryText').textContent, ``,
+        `| Power Pole | UNGA | Arms | Visits/Live | Composite (2026 LIVE) | 5-Yr Shift |`,
+        `|---|---:|---:|---:|---:|---:|`
+      ];
+      for (const it of Object.values(st.latestBreakdown)) {
+        lines.push(`| ${it.pole.name} | ${it.u} | ${it.a} | ${it.v} | **${it.total}** | ${it.shift5yr >= 0 ? '+' : ''}${it.shift5yr} |`);
+      }
+      lines.push(``, `## Recent Pole-Linked Diplomatic Signals`);
+      st.taggedEvents.slice(0, 12).forEach(ev => lines.push(`- **${formatDateYMD(ev.date)}** [${ev.poles.join('/')} · ${ev.category}]: ${ev.title}`));
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `Alignment_Dossier_${document.getElementById('countrySelect').value}.md`; a.click(); URL.revokeObjectURL(url);
+    }
+
+    function getCleanCountryName() { const s = document.getElementById('countrySelect'); return (s.selectedOptions[0]?.text || s.value).replace(/\s*\([A-Z]{3}\)$/, ''); }
+    function parseGdeltDate(s) { if (!s || s.length < 8) return new Date(); const d = new Date(`${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}T${s.slice(9,11)||'12'}:${s.slice(11,13)||'00'}:00Z`); return isNaN(d.getTime()) ? new Date() : d; }
+    function parseRssDate(s) { if (!s) return new Date(); let d = new Date(s); if (!isNaN(d.getTime())) return d; d = new Date(String(s).replace(' ', 'T') + 'Z'); return isNaN(d.getTime()) ? new Date() : d; }
+    function formatDateYMD(d) { return d instanceof Date && !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10); }
+    function sanitizeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : '#'; }
+    function stripHtml(h) { const d = document.createElement('div'); d.innerHTML = h; return d.textContent || d.innerText || ''; }
+    function escapeHtml(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;'); }
+  </script>
+</body>
+</html>
