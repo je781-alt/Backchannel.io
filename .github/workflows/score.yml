@@ -1,0 +1,26 @@
+name: Score UN calls
+on:
+  push:
+    paths: ["data/**", "score_un.py"]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 score_un.py
+      - name: Save results and republish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f un_results.json ]; then echo "No new results"; exit 0; fi
+          git add un_results.json
+          if git diff --cached --quiet; then echo "No new results"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Score UN calls"
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo "Republish from the Actions tab if the site does not update"
